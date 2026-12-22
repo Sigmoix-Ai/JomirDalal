@@ -28,7 +28,7 @@ function propertyForm(p = {}) {
       <div class="field"><label>Property type</label><select name="property_type" id="ptype">${TYPES.map((t) => html`<option value="${t}" ${p.property_type === t ? 'selected' : ''}>${label(t)}</option>`)}</select></div>
       <div class="field"><label>Area / neighbourhood</label><input name="area" required maxlength="120" value="${p.area || ''}" placeholder="e.g. Mirpur DOHS"></div>
       <div class="field"><label>City</label><input name="city" maxlength="80" value="${p.city || 'Dhaka'}"></div>
-      <div class="field" style="grid-column:1/-1"><label>Full address <span class="hint">(shown on the listing)</span></label><input name="address" maxlength="300" value="${p.address || ''}"></div>
+      <div class="field" style="grid-column:1/-1"><label>Address <span class="hint">(house, road, block; shown on the listing; area and city are added from the fields above)</span></label><input name="address" maxlength="300" placeholder="e.g. House 12, Road 5" value="${p.address || ''}"></div>
       <div class="field"><label>Size (sq ft)</label><input name="size_sqft" type="number" min="1" required value="${p.size_sqft ?? ''}"></div>
       <div class="field flat-only" ${isPlot ? 'hidden' : ''}><label>Bedrooms</label><input name="bedrooms" type="number" min="0" max="50" value="${p.bedrooms ?? ''}"></div>
       <div class="field flat-only" ${isPlot ? 'hidden' : ''}><label>Bathrooms</label><input name="bathrooms" type="number" min="0" max="50" value="${p.bathrooms ?? ''}"></div>
@@ -110,8 +110,11 @@ function draw(el, d, reload) {
 
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-        <div><div class="kicker">Step 2 · Documents</div><h2 style="margin:0">Upload your property papers</h2>
-          <p class="small muted">Text is read automatically (Bangla and English) to help the trust team. Uploading does not verify a document — a person checks every one.</p></div>
+        ${editable
+    ? html`<div><div class="kicker">Step 2 · Documents</div><h2 style="margin:0">Upload your property papers</h2>
+          <p class="small muted">Text is read automatically (Bangla and English) to help the trust team. Uploading does not verify a document — a person checks every one.</p></div>`
+    : html`<div><div class="kicker">Documents</div><h2 style="margin:0">Your property papers</h2>
+          <p class="small muted">${p.status === 'approved' ? 'Every required paper was checked by the trust team.' : p.status === 'rejected' ? 'The trust team\'s decision on each paper is shown below.' : 'The trust team is checking these. Each paper shows its result as soon as it is reviewed.'}</p></div>`}
         <div style="min-width:220px"><div class="progress"><div style="width:${s.required_total ? Math.round((s.required_uploaded / s.required_total) * 100) : 100}%"></div></div>
           <div class="small muted mt">${s.required_uploaded} of ${s.required_total} required documents uploaded</div></div>
       </div>

@@ -2,6 +2,7 @@
 // The document list is ONLY a starting point: admins edit it from the admin panel afterwards.
 const { one, run, tx, getSetting, setSetting } = require('./db');
 const { hashPassword } = require('./auth');
+const config = require('./config');
 
 // Reusable OCR field definitions (keywords in Bangla and English). Copied into each document type's
 // `extraction_fields` column, where admins can change them per type.
@@ -106,10 +107,19 @@ const DEMO_USERS = [
 async function seed() {
   await tx(async () => {
     if (!(await one('SELECT id FROM users LIMIT 1'))) {
-      for (const [name, email, role, pw] of DEMO_USERS) {
-        await run('INSERT INTO users(name, email, role, password_hash, phone) VALUES (?,?,?,?,?)', name, email, role, hashPassword(pw), '01700000000');
+      const admin = config.initialAdmin;
+      if (config.seedDemo) {
+        for (const [name, email, role, pw] of DEMO_USERS) {
+          await run('INSERT INTO users(name, email, role, password_hash, phone) VALUES (?,?,?,?,?)', name, email, role, hashPassword(pw), '01700000000');
+        }
+        console.log('[seed] SEED_DEMO=1: demo users created (see README for logins). Development only.');
+      } else if (admin.email && admin.password) {
+        if (admin.password.length < 12) throw new Error('ADMIN_PASSWORD must be at least 12 characters');
+        await run(`INSERT INTO users(name, email, role, password_hash) VALUES (?,?,'admin',?)`, admin.name, admin.email.toLowerCase(), hashPassword(admin.password));
+        console.log(`[seed] first admin created: ${admin.email.toLowerCase()}. You can remove ADMIN_PASSWORD from the environment now.`);
+      } else {
+        console.warn('[seed] No users yet. Set ADMIN_EMAIL and ADMIN_PASSWORD to create the first admin, or SEED_DEMO=1 for demo accounts (development only).');
       }
-      console.log('[seed] demo users created (see README for logins)');
     }
     if (!(await one('SELECT id FROM document_categories LIMIT 1'))) {
       for (const [i, [name, desc]] of CATEGORIES.entries()) {

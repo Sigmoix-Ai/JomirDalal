@@ -71,14 +71,16 @@ async function checklist(propertyId) {
 async function suggestedTrustScore(propertyId) {
   const { items } = await checklist(propertyId);
   const required = items.filter((i) => i.type.is_required);
-  const optional = items.filter((i) => !i.type.is_required);
+  // Optional papers only apply to some properties (e.g. loan clearance only if there ever was a loan),
+  // so only the ones the seller actually uploaded count. None uploaded = nothing against the score.
+  const optional = items.filter((i) => !i.type.is_required && i.document);
   const ratio = (list) => (list.length ? list.filter((i) => i.document && i.document.verification_status === 'verified').length / list.length : 1);
   const f = await one(`SELECT COUNT(*) FILTER (WHERE severity = 'warning') AS w, COUNT(*) FILTER (WHERE severity = 'critical') AS c
                          FROM verification_findings WHERE property_id = ?`, propertyId);
   const score = Math.round(70 * ratio(required) + 15 * ratio(optional) + 15) - 8 * (f.w || 0) - 25 * (f.c || 0);
   return {
     score: Math.max(0, Math.min(100, score)),
-    explanation: 'Up to 70 points for verified required documents, 15 for verified optional documents and 15 base; minus 8 per warning finding and 25 per critical finding.',
+    explanation: 'Up to 70 points for verified required documents, 15 for verified optional documents (only those uploaded; full points if none apply) and 15 base; minus 8 per warning finding and 25 per critical finding.',
   };
 }
 

@@ -77,7 +77,7 @@ async function main() {
   console.log(`Database schema: ${SCHEMA} (dropped afterwards) · Storage: ${s3 ? `R2 driver → in-memory S3 at ${s3.endpoint}` : `real R2 bucket ${process.env.R2_BUCKET}`}`);
   const server = spawn(process.execPath, ['server/index.js'], {
     cwd: ROOT,
-    env: { ...process.env, ...storageEnv, PORT: String(PORT), DATABASE_URL: DB_URL, DATABASE_SCHEMA: SCHEMA, OCR_POLL_MS: '300' },
+    env: { ...process.env, ...storageEnv, PORT: String(PORT), DATABASE_URL: DB_URL, DATABASE_SCHEMA: SCHEMA, OCR_POLL_MS: '300', SEED_DEMO: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';

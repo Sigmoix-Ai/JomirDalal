@@ -122,7 +122,26 @@ const STATUS = {
   lead_received: ['warn', 'Lead received'], accepted: ['info', 'Accepted'], negotiation: ['info', 'Negotiation'],
   deal_in_progress: ['info', 'Deal in progress'], registration_completed: ['ok', 'Registration completed'], closed: ['ok', 'Closed'],
 };
+// Visits reuse status words that mean something else for a listing (e.g. "approved" = Verified listing),
+// so they get their own labels.
+const VISIT_STATUS = {
+  requested: ['warn', 'Requested'], approved: ['ok', 'Accepted'], declined: ['bad', 'Declined'],
+  completed: ['ok', 'Visit done'], cancelled: ['pending', 'Cancelled'],
+};
 const OCR = { pending: ['pending', 'OCR queued'], processing: ['info', 'OCR running…'], completed: ['ok', 'OCR done'], failed: ['bad', 'OCR failed'] };
+const PAY_METHODS = { bkash: 'bKash', nagad: 'Nagad', card: 'Card', bank_transfer: 'Bank transfer' };
+// "House 12, Road 5" + area + city, without repeating area / city when the seller already typed them in the address.
+export function fullAddress(p) {
+  const addr = (p.address || '').trim();
+  const lower = addr.toLowerCase();
+  return [addr, ...[p.area, p.city].filter((x) => x && !lower.includes(String(x).toLowerCase()))].filter(Boolean).join(', ');
+}
+export const payMethod = (m) => PAY_METHODS[m] || label(m);
+export const visitLabel = (status) => (VISIT_STATUS[status] || [null, label(status)])[1];
+export function visitPill(status) {
+  const [cls, text] = VISIT_STATUS[status] || ['pending', label(status)];
+  return html`<span class="pill ${cls}">${text}</span>`;
+}
 export function pill(status, override) {
   const [cls, text] = STATUS[status] || ['pending', label(status)];
   return html`<span class="pill ${cls}">${override || text}</span>`;

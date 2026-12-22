@@ -90,7 +90,10 @@ r.get('/ocr-jobs', ah(async (req, res) => {
 
 // ---- reports & payments ----
 r.get('/purchases', ah(async (req, res) => {
-  res.json({ purchases: await all(`SELECT r.*, p.title, u.name AS buyer_name, u.email AS buyer_email, c.name AS confirmed_by_name
+  // duplicate_ref_count: other purchases that used the same payment method + transaction ID (possible reuse of one payment).
+  res.json({ purchases: await all(`SELECT r.*, p.title, u.name AS buyer_name, u.email AS buyer_email, c.name AS confirmed_by_name,
+                                          (SELECT COUNT(*) FROM report_purchases o WHERE o.id <> r.id AND r.transaction_ref IS NOT NULL
+                                              AND o.payment_method = r.payment_method AND upper(o.transaction_ref) = upper(r.transaction_ref)) AS duplicate_ref_count
                                      FROM report_purchases r JOIN properties p ON p.id = r.property_id JOIN users u ON u.id = r.buyer_id
                                      LEFT JOIN users c ON c.id = r.confirmed_by ORDER BY r.id DESC`) });
 }));
@@ -121,7 +124,9 @@ r.post('/purchases/:id/status', ah(async (req, res) => {
 // ---- visits & realtors ----
 r.get('/visits', ah(async (req, res) => {
   res.json({ visits: await all(`SELECT v.*, p.title, p.area, b.name AS buyer_name, b.phone AS buyer_phone, s.name AS seller_name,
-                                       (SELECT l.id FROM realtor_leads l WHERE l.visit_request_id = v.id AND l.status NOT IN ('rejected','cancelled') ORDER BY l.id DESC LIMIT 1) AS lead_id
+                                       (SELECT l.id FROM realtor_leads l WHERE l.visit_request_id = v.id AND l.status NOT IN ('rejected','cancelled') ORDER BY l.id DESC LIMIT 1) AS lead_id,
+                                       (SELECT ru.name FROM realtor_leads l JOIN users ru ON ru.id = l.realtor_id
+                                         WHERE l.visit_request_id = v.id AND l.status NOT IN ('rejected','cancelled') ORDER BY l.id DESC LIMIT 1) AS realtor_name
                                   FROM visit_requests v JOIN properties p ON p.id = v.property_id JOIN users b ON b.id = v.buyer_id JOIN users s ON s.id = p.seller_id
                                  ORDER BY v.id DESC`) });
 }));
@@ -155,11 +160,16 @@ r.post('/leads', ah(async (req, res) => {
 }));
 
 // ---- settings ----
-r.get('/settings', ah(async (req, res) => res.json({ report_price: Number(await getSetting('report_price', 1500)) })));
+r.get('/settings', ah(async (req, res) => res.json({
+  report_price: Number(await getSetting('report_price', 1500)),
+  payment_instructions: await getSetting('payment_instructions', ''),
+})));
 r.put('/settings', ah(async (req, res) => {
   const price = int(req.body.report_price, 'Report price', { required: true, min: 0, max: 1_000_000 });
+  const instructions = str(req.body.payment_instructions, 'Payment instructions', { max: 1000 }) || '';
   await setSetting('report_price', price);
-  res.json({ report_price: price });
+  await setSetting('payment_instructions', instructions);
+  res.json({ report_price: price, payment_instructions: instructions });
 }));
 
 module.exports = r;

@@ -24,12 +24,14 @@ async function move(lead, to, note, userId) {
 r.get('/realtor/leads', realtor, ah(async (req, res) => {
   const rows = await all(`SELECT l.*, p.title, p.area, p.city, p.address, p.price, p.property_type, p.size_sqft, p.trust_score,
                            b.name AS buyer_name, b.email AS buyer_email, b.phone AS buyer_phone,
+                           s.name AS seller_name, s.email AS seller_email, s.phone AS seller_phone,
                            v.preferred_date, v.preferred_time, v.status AS visit_status
-                      FROM realtor_leads l JOIN properties p ON p.id = l.property_id JOIN users b ON b.id = l.buyer_id
+                      FROM realtor_leads l JOIN properties p ON p.id = l.property_id JOIN users b ON b.id = l.buyer_id JOIN users s ON s.id = p.seller_id
                       LEFT JOIN visit_requests v ON v.id = l.visit_request_id
                      WHERE l.realtor_id = ? ORDER BY l.updated_at DESC`, req.user.id);
-  // Buyer contact details are revealed only after the realtor accepts the lead.
-  const leads = rows.map((l) => (l.status === 'lead_received' || l.status === 'rejected' ? { ...l, buyer_email: null, buyer_phone: null } : l));
+  // Buyer and seller contact details are revealed only after the realtor accepts the lead.
+  const leads = rows.map((l) => (l.status === 'lead_received' || l.status === 'rejected'
+    ? { ...l, buyer_email: null, buyer_phone: null, seller_email: null, seller_phone: null } : l));
   const history = await all(`SELECT d.*, u.name AS by_name FROM deal_tracking d JOIN users u ON u.id = d.updated_by
                         WHERE d.lead_id IN (SELECT id FROM realtor_leads WHERE realtor_id = ?) ORDER BY d.id DESC`, req.user.id);
   res.json({ leads: leads.map((l) => ({ ...l, history: history.filter((h) => h.lead_id === l.id) })) });

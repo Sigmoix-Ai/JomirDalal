@@ -1,6 +1,6 @@
 // Buyer: Dolil Report (preview / full), mock payment flow and visit requests.
 const express = require('express');
-const { one, all, run } = require('../db');
+const { one, all, run, getSetting } = require('../db');
 const { requireAuth, requireRole } = require('../auth');
 const { ah, str, oneOf, id, HttpError, parseJSON } = require('../util');
 const S = require('../services');
@@ -44,6 +44,8 @@ r.get('/properties/:id/report', ah(async (req, res) => {
     purchase: access.purchase ? { id: access.purchase.id, status: access.purchase.status, amount: access.purchase.amount } : null,
     finding_counts: counts,
     disclaimer: DISCLAIMER,
+    // Where to send the money until a payment gateway exists (set by an admin under Settings).
+    payment_instructions: access.unlocked ? null : (await getSetting('payment_instructions', '')) || null,
   };
 
   if (!access.unlocked) {
@@ -91,6 +93,11 @@ r.post('/purchases/:id/pay', buyer, ah(async (req, res) => {
   if (pu.status !== 'unpaid') throw new HttpError(409, `Payment is already ${pu.status.replace('_', ' ')}`);
   const method = oneOf(req.body.payment_method, 'Payment method', PAY_METHODS);
   const ref = str(req.body.transaction_ref, 'Transaction ID', { required: true, max: 100 });
+  // One real payment can only unlock one report: refuse a transaction ID already used on another purchase
+  // that is pending or paid. (Rejected payments go back to "unpaid" and don't block the ID.)
+  const reused = await one(`SELECT id FROM report_purchases WHERE id <> ? AND payment_method = ? AND upper(transaction_ref) = upper(?)
+                              AND status IN ('payment_pending','paid','report_unlocked') LIMIT 1`, pu.id, method, ref);
+  if (reused) throw new HttpError(409, 'This transaction ID has already been used for another payment. Check the ID from your payment receipt.');
   const purchase = await one(`UPDATE report_purchases SET status = 'payment_pending', payment_method = ?, transaction_ref = ?, updated_at = now() WHERE id = ? RETURNING *`, method, ref, pu.id);
   res.json({ purchase });
 }));
