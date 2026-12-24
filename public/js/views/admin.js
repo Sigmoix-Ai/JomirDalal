@@ -1,4 +1,4 @@
-import { html, get, post, put, del, pill, ocrPill, taka, date, label, modal, busy, toast, showError, confirmBox } from '../ui.js';
+import { html, get, post, put, del, pill, visitPill, payMethod, ocrPill, taka, date, label, modal, busy, toast, showError, confirmBox } from '../ui.js';
 
 const TABS = [['dashboard', 'Dashboard'], ['documents', 'Document setup'], ['users', 'Users'], ['properties', 'Properties'], ['verification', 'Verification'],
   ['ocr', 'OCR jobs'], ['payments', 'Reports & payments'], ['visits', 'Visits & realtors'], ['settings', 'Settings']];
@@ -248,7 +248,7 @@ async function payments(box) {
     const { purchases } = await get('/api/admin/purchases');
     box.innerHTML = String(purchases.length ? html`<div class="table-wrap"><table><thead><tr><th>#</th><th>Buyer</th><th>Property</th><th>Amount</th><th>Payment</th><th>Status</th><th>Updated</th><th></th></tr></thead><tbody>
       ${purchases.map((p) => html`<tr><td>${p.id}</td><td>${p.buyer_name}<div class="tiny muted">${p.buyer_email}</div></td><td class="small">${p.title}</td><td>${taka(p.amount)}</td>
-        <td class="small">${p.payment_method ? html`${label(p.payment_method)}<br><code>${p.transaction_ref}</code>` : html`<span class="muted">not submitted</span>`}</td>
+        <td class="small">${p.payment_method ? html`${payMethod(p.payment_method)}<br><code>${p.transaction_ref}</code>${p.duplicate_ref_count ? html`<div><span class="pill bad">ID used on ${p.duplicate_ref_count} other purchase${p.duplicate_ref_count > 1 ? 's' : ''}</span></div>` : ''}` : html`<span class="muted">not submitted</span>`}</td>
         <td>${pill(p.status)}${p.confirmed_by_name ? html`<div class="tiny muted">by ${p.confirmed_by_name}</div>` : ''}</td><td class="small">${date(p.updated_at, true)}</td>
         <td><div class="btn-row">${PAY_ACTIONS[p.status].map(([s, l]) => html`<button class="btn ${s === 'report_unlocked' ? 'primary' : 'ghost'} sm" data-pay="${p.id}" data-s="${s}">${l}</button>`)}</div></td></tr>`)}
       </tbody></table></div>` : html`<div class="empty">No report purchases yet.</div>`);
@@ -265,8 +265,8 @@ async function visits(box) {
       <h2>Visit requests</h2>
       ${vs.length ? html`<div class="table-wrap"><table><thead><tr><th>Property</th><th>Buyer</th><th>Seller</th><th>When</th><th>Status</th><th>Realtor</th><th></th></tr></thead><tbody>
       ${vs.map((v) => html`<tr><td class="small"><b>${v.title}</b><div class="tiny muted">${v.area}</div></td><td class="small">${v.buyer_name}<div class="tiny muted">${v.buyer_phone || ''}</div></td><td class="small">${v.seller_name}</td>
-        <td class="small">${v.preferred_date} ${v.preferred_time}${v.message ? html`<div class="tiny muted">${v.message}</div>` : ''}</td><td>${pill(v.status)}</td>
-        <td class="small">${v.lead_id ? html`<span class="pill info">Assigned</span>` : '—'}</td>
+        <td class="small">${v.preferred_date} ${v.preferred_time}${v.message ? html`<div class="tiny muted">${v.message}</div>` : ''}</td><td>${visitPill(v.status)}</td>
+        <td class="small">${v.lead_id ? html`<span class="pill info">${v.realtor_name || 'Assigned'}</span>` : '—'}</td>
         <td><div class="btn-row">
           ${v.status === 'requested' ? html`<button class="btn ghost sm" data-visit="${v.id}" data-s="approved">Approve</button><button class="btn ghost sm" data-visit="${v.id}" data-s="declined">Decline</button>` : ''}
           ${v.status === 'approved' ? html`<button class="btn ghost sm" data-visit="${v.id}" data-s="completed">Mark completed</button>` : ''}
@@ -296,9 +296,11 @@ async function settings(box) {
   box.innerHTML = String(html`<form class="card" id="f" style="max-width:480px">
     <div class="field"><label>Dolil Report price (Tk)</label><input type="number" name="report_price" min="0" value="${s.report_price}" required>
       <span class="hint">Applies to listings approved from now on. Existing reports keep their price.</span></div>
+    <div class="field"><label>Payment instructions for buyers</label><textarea name="payment_instructions" maxlength="1000" rows="4" placeholder="e.g. bKash merchant 01XXXXXXXXX (Payment, not Send Money). Use your email as the reference.">${s.payment_instructions || ''}</textarea>
+      <span class="hint">Shown in the buyer's payment box. Buyers can't pay without this.</span></div>
     <button class="btn primary">Save</button></form>
     <div class="card" style="max-width:480px"><h3>Document requirements</h3><p class="small muted mt">Configured under <a href="#/admin/documents">Document setup</a>.</p></div>`);
   const f = box.querySelector('#f');
-  f.addEventListener('submit', (e) => { e.preventDefault(); busy(f.querySelector('button'), async () => { await put('/api/admin/settings', { report_price: f.report_price.value }); toast('Saved', 'success'); }); });
+  f.addEventListener('submit', (e) => { e.preventDefault(); busy(f.querySelector('button'), async () => { await put('/api/admin/settings', { report_price: f.report_price.value, payment_instructions: f.payment_instructions.value }); toast('Saved', 'success'); }); });
 }
 

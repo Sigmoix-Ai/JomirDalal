@@ -1,4 +1,4 @@
-import { html, get, post, del, pill, ocrPill, taka, date, label, modal, busy, toast, confirmBox } from '../ui.js';
+import { html, get, post, del, pill, ocrPill, fullAddress, taka, date, label, modal, busy, toast, confirmBox } from '../ui.js';
 
 const SEV = { critical: 'bad', warning: 'warn', ok: 'ok', info: 'info' };
 
@@ -17,7 +17,7 @@ export async function render(el, { id }, { state }) {
       <a href="#/trust" class="small">← Queue</a>
       <div class="page-head mt">
         <div><div class="kicker">Listing #${p.id} · ${label(p.property_type)}</div><h1>${p.title}</h1>
-          <div class="muted">${[p.address, p.area, p.city].filter(Boolean).join(', ')} · ${p.size_sqft} sft · ${taka(p.price)}</div>
+          <div class="muted">${fullAddress(p)} · ${p.size_sqft} sft · ${taka(p.price)}</div>
           <div class="btn-row mt">${pill(p.status)} ${p.is_published ? html`<span class="pill ok">Published</span>` : ''} ${p.trust_score != null ? html`<span class="pill info">Trust Score ${p.trust_score}</span>` : ''}</div></div>
         ${isTrust && active ? html`<div class="btn-row">
           ${p.status === 'submitted' ? html`<button class="btn ghost" id="start">Start review</button>` : ''}

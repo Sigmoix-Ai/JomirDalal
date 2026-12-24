@@ -1,4 +1,4 @@
-import { html, get, put, pill, taka, date, modal, toast } from '../ui.js';
+import { html, get, put, pill, visitPill, taka, date, modal, toast } from '../ui.js';
 
 export async function render(el) {
   const load = async () => {
@@ -20,7 +20,7 @@ export async function render(el) {
       <h2 class="mt2">Visit requests from buyers</h2>
       ${visits.length ? html`<div class="table-wrap"><table><thead><tr><th>Property</th><th>Buyer</th><th>When</th><th>Message</th><th>Status</th><th></th></tr></thead><tbody>
         ${visits.map((v) => html`<tr><td>${v.title}</td><td>${v.buyer_name}<div class="tiny muted">Phone hidden until a realtor is assigned</div></td><td>${v.preferred_date} ${v.preferred_time}</td>
-          <td class="small">${v.message || ''}</td><td>${pill(v.status)}</td>
+          <td class="small">${v.message || ''}</td><td>${visitPill(v.status)}</td>
           <td class="btn-row">${v.status === 'requested' ? html`<button class="btn primary sm" data-v="${v.id}" data-s="approved">Accept</button><button class="btn ghost sm" data-v="${v.id}" data-s="declined">Decline</button>` : ''}
             ${v.status === 'approved' ? html`<button class="btn ghost sm" data-v="${v.id}" data-s="completed">Mark shown</button>` : ''}</td></tr>`)}
       </tbody></table></div>` : html`<div class="empty">No visit requests yet.</div>`}`);

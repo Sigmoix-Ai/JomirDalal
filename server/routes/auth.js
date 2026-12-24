@@ -34,4 +34,7 @@ r.post('/logout', ah(async (req, res) => { await destroySession(req, res); res.j
 
 r.get('/me', (req, res) => res.json({ user: req.user }));
 
+// Public, non-sensitive switches for the login page.
+r.get('/options', (req, res) => res.json({ demo: require('../config').seedDemo }));
+
 module.exports = r;

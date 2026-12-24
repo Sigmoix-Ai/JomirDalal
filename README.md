@@ -14,7 +14,7 @@ Requirements:
 ```bash
 npm install
 cp .env.example .env   # fill in DATABASE_URL and the R2_* values (see below)
-npm start              # creates the tables on first start, seeds demo data → http://localhost:3000
+npm start              # creates the tables on first start, seeds demo data if SEED_DEMO=1 → http://localhost:3000
 ```
 
 ### 1. Supabase (database)
@@ -57,7 +57,9 @@ The first OCR job downloads the Bangla and English language models (about 7 MB) 
 | Buyer | buyer@jomirdalal.test | password123 |
 | Realtor | realtor@jomirdalal.test | password123 |
 
-Anyone can sign up as a buyer, seller or realtor. Only an admin can create trust-team and admin accounts (Admin → Users). Change the demo passwords before any real use.
+Demo accounts are created only when the server starts with **`SEED_DEMO=1`** on an empty database (development only); the login page lists them only in that mode. For a real deployment leave `SEED_DEMO` unset and set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters) for the first start: that creates the first admin. The e2e test sets `SEED_DEMO=1` for its throwaway schema.
+
+Anyone can sign up as a buyer, seller or realtor. Only an admin can create trust-team and admin accounts (Admin → Users).
 
 ## Configure document requirements (Admin → Document setup)
 
@@ -104,6 +106,8 @@ OCR status and verification status are separate. Finishing OCR never changes a d
 | `R2_ENDPOINT` | `https://<account>.r2.cloudflarestorage.com` | Override, e.g. for EU-jurisdiction buckets |
 | `STORAGE_DRIVER` | r2 | `local` = files in `data/uploads` (offline development only) |
 | `PORT` | 3000 | HTTP port |
+| `SEED_DEMO` | 0 | `1` = create demo users on an empty database and list them on the login page (development only) |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | (none) | First admin, created on start when there are no users |
 | `OCR_PROVIDER` | tesseractjs | `tesseractjs` or `tesseract-cli` |
 | `OCR_LANGS` | ben+eng | Tesseract languages |
 | `OCR_TESSDATA_DIR` | data/tessdata | Model cache for tesseract.js |
@@ -165,7 +169,7 @@ All mutating calls need the header `X-Requested-With: JomirDalal`. Authenticatio
 - **Approval** requires every active required document to be manually *Verified*. Any optional document that was uploaded must also have a decision, and there must be no critical finding.
 - **Admins** can see the trust-team pages and retry OCR, but they cannot make verification decisions.
 - **Publishing** is only possible for approved listings.
-- **Trust Score** is a suggestion from review outcomes and findings: 70 points for verified required documents, 15 for verified optional documents, 15 base, minus 8 per warning and 25 per critical finding. The reviewer confirms or overrides it.
+- **Trust Score** is a suggestion from review outcomes and findings: 70 points for verified required documents, 15 for verified optional documents (only those uploaded; full points if none apply), 15 base, minus 8 per warning and 25 per critical finding. The reviewer confirms or overrides it.
 - **Buyers never receive original files or raw OCR.** The full report shows only fields marked "In report", only from verified documents, and only findings marked visible.
 - **Payments are a manual or mock flow:** Unpaid → Payment pending (buyer enters a transaction ID) → Paid → Report unlocked (an admin confirms).
 

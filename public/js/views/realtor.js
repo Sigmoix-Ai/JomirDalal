@@ -1,4 +1,4 @@
-import { html, get, post, pill, taka, date, label, modal, toast } from '../ui.js';
+import { html, get, post, pill, visitLabel, fullAddress, taka, date, label, modal, toast } from '../ui.js';
 
 const NEXT = [['negotiation', 'Negotiation'], ['deal_in_progress', 'Deal in progress (bayna)'], ['registration_completed', 'Registration completed'], ['closed', 'Closed'], ['cancelled', 'Cancelled']];
 const FINAL = ['rejected', 'closed', 'cancelled'];
@@ -12,13 +12,15 @@ export async function render(el) {
       ${leads.length ? leads.map((l) => html`
         <div class="card">
           <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
-            <div><h3>${l.title}</h3><div class="small muted">${[l.address, l.area, l.city].filter(Boolean).join(', ')} · ${label(l.property_type)} · ${l.size_sqft} sft · ${taka(l.price)}${l.trust_score != null ? ` · Trust Score ${l.trust_score}` : ''}</div>
+            <div><h3>${l.title}</h3><div class="small muted">${fullAddress(l)} · ${label(l.property_type)} · ${l.size_sqft} sft · ${taka(l.price)}${l.trust_score != null ? ` · Trust Score ${l.trust_score}` : ''}</div>
               <a class="small" href="#/property/${l.property_id}">View listing</a></div>
             <div>${pill(l.status)}</div>
           </div>
           <dl class="kv mt small"><dt>Buyer</dt><dd>${l.buyer_name}</dd>
             <dt>Contact</dt><dd>${l.buyer_phone || l.buyer_email ? `${l.buyer_phone || ''} ${l.buyer_email || ''}` : html`<span class="muted">Hidden until you accept</span>`}</dd>
-            ${l.preferred_date ? html`<dt>Visit</dt><dd>${l.preferred_date} ${l.preferred_time} (${l.visit_status})</dd>` : ''}
+            <dt>Owner</dt><dd>${l.seller_name}</dd>
+            <dt>Owner contact</dt><dd>${l.seller_phone || l.seller_email ? `${l.seller_phone || ''} ${l.seller_email || ''}` : html`<span class="muted">Hidden until you accept</span>`}</dd>
+            ${l.preferred_date ? html`<dt>Visit</dt><dd>${l.preferred_date} ${l.preferred_time} · ${visitLabel(l.visit_status)}</dd>` : ''}
             ${l.notes ? html`<dt>Notes</dt><dd>${l.notes}</dd>` : ''}</dl>
           <div class="btn-row mt">
             ${l.status === 'lead_received' ? html`<button class="btn primary sm" data-resp="${l.id}" data-accept="1">Accept lead</button><button class="btn ghost sm" data-resp="${l.id}" data-accept="0">Reject</button>` : ''}

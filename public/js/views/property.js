@@ -1,4 +1,4 @@
-import { html, get, post, taka, ring, pill, label, date, modal, busy, toast, typeIcon } from '../ui.js';
+import { html, get, post, taka, ring, pill, visitPill, fullAddress, label, date, modal, busy, toast, typeIcon } from '../ui.js';
 
 export async function render(el, { id }, { state }) {
   const load = async () => {
@@ -13,7 +13,7 @@ export async function render(el, { id }, { state }) {
       ${!p.is_published ? html`<div class="notice warn mt">This listing is not public. You can see it because you own it or are on the JomirDalal team.</div>` : ''}
       <div class="page-head mt">
         <div><div class="kicker">${label(p.property_type)} · ${p.area}</div><h1>${p.title}</h1>
-          <div class="muted">${[p.address, p.area, p.city].filter(Boolean).join(', ')}</div></div>
+          <div class="muted">${fullAddress(p)}</div></div>
         <div style="text-align:right"><div class="price" style="font-size:28px">${taka(p.price)}</div>
           ${p.status === 'approved' ? html`<span class="pill ok">✓ Documents verified by trust team</span>` : pill(p.status)}</div>
       </div>
@@ -59,14 +59,14 @@ export async function render(el, { id }, { state }) {
           ${isBuyer && p.is_published ? html`
           <div class="card">
             <h3>Visit this property</h3>
-            ${d.visits.length ? html`<div class="mt">${d.visits.map((v) => html`<div class="row"><span>${v.preferred_date} ${v.preferred_time}${v.response_note ? html`<br><span class="tiny muted">${v.response_note}</span>` : ''}</span>${pill(v.status)}</div>`)}</div>` : html`<p class="small muted">Book a visit; your phone number stays private.</p>`}
+            ${d.visits.length ? html`<div class="mt">${d.visits.map((v) => html`<div class="row"><span>${v.preferred_date} ${v.preferred_time}${v.response_note ? html`<br><span class="tiny muted">${v.response_note}</span>` : ''}</span>${visitPill(v.status)}</div>`)}</div>` : html`<p class="small muted">Book a visit; your phone number stays private.</p>`}
             <button class="btn ghost mt" id="visit">Request a visit</button>
           </div>` : ''}
           ${!user && p.is_published ? html`<div class="card"><p class="small">Log in as a buyer to unlock the full report or book a visit.</p><a class="btn primary mt" href="#/login?next=${encodeURIComponent(`#/property/${id}`)}">Log in</a></div>` : ''}
         </div>
       </div>`);
 
-    bind(el, id, purchase, load);
+    bind(el, id, purchase, load, rep);
   };
   await load();
 }
@@ -80,10 +80,13 @@ function reportAction(rep, purchase, user, id) {
   return html`<div class="btn-row">${pill(purchase.status)}${preview}</div><p class="tiny muted mt">We are confirming your payment. The full report unlocks as soon as it is confirmed.</p>`;
 }
 
-function payModal(purchase) {
+function payModal(purchase, instructions) {
   return modal({
     title: `Pay ${taka(purchase.amount)} for the Dolil Report`,
-    body: html`<p class="small muted mb">Pay with bKash, Nagad, card or bank transfer and enter the transaction ID. A JomirDalal admin checks it and unlocks your report. <b>MVP test mode:</b> no money is taken here, and any transaction ID is accepted for review.</p>
+    body: html`${instructions
+    ? html`<div class="notice info small mb"><b>How to pay ${taka(purchase.amount)}:</b><div style="white-space:pre-line">${instructions}</div></div>`
+    : html`<div class="notice warn small mb">Payment details are not set up yet. Please contact JomirDalal before paying.</div>`}
+      <p class="small muted mb">After paying, enter the transaction ID from your receipt. A JomirDalal admin checks it and unlocks your report.</p>
       <div class="field"><label>Method</label><select name="payment_method"><option value="bkash">bKash</option><option value="nagad">Nagad</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option></select></div>
       <div class="field"><label>Transaction ID</label><input name="transaction_ref" required maxlength="100" placeholder="e.g. 9FX7Q2K1LM"></div>`,
     submitLabel: 'Submit payment',
@@ -91,15 +94,16 @@ function payModal(purchase) {
   });
 }
 
-function bind(el, id, purchase, reload) {
+function bind(el, id, purchase, reload, rep) {
+  const instructions = rep && rep.payment_instructions;
   const buy = el.querySelector('#buy');
   if (buy) buy.onclick = () => busy(buy, async () => {
     const { purchase: pu } = await post(`/api/properties/${id}/report/purchase`);
-    if (await payModal(pu)) toast('Payment submitted. We will unlock the report once it is confirmed.', 'success');
+    if (await payModal(pu, instructions)) toast('Payment submitted. We will unlock the report once it is confirmed.', 'success');
     await reload();
   });
   const pay = el.querySelector('#pay');
-  if (pay) pay.onclick = async () => { if (await payModal(purchase)) { toast('Payment submitted', 'success'); await reload(); } };
+  if (pay) pay.onclick = async () => { if (await payModal(purchase, instructions)) { toast('Payment submitted', 'success'); await reload(); } };
   const visit = el.querySelector('#visit');
   if (visit) visit.onclick = async () => {
     const today = new Date().toISOString().slice(0, 10);

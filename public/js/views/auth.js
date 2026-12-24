@@ -1,4 +1,4 @@
-import { html, post, formData, showError } from '../ui.js';
+import { html, get, post, formData, showError } from '../ui.js';
 import { state, HOME } from '../app.js';
 
 export async function render(el, { mode }, { query }) {
@@ -22,9 +22,14 @@ export async function render(el, { mode }, { query }) {
       <button class="btn primary" style="width:100%">${isLogin ? 'Log in' : 'Create account'}</button>
     </form>
     <p class="small muted mt">${isLogin ? html`No account? <a href="#/register">Sign up</a>` : html`Already registered? <a href="#/login">Log in</a>`}</p>
-    ${isLogin ? html`<details class="small muted mt"><summary>Demo accounts</summary>
-      <p class="mt">admin@jomirdalal.test / admin123<br>seller@, trust@, buyer@, realtor@jomirdalal.test / password123</p></details>` : ''}
+    <div id="demo"></div>
   </div>`);
+  // Demo logins are listed only when the server runs with SEED_DEMO=1 (development).
+  if (isLogin) get('/api/auth/options').then((o) => {
+    const box = el.querySelector('#demo');
+    if (o.demo && box) box.innerHTML = String(html`<details class="small muted mt"><summary>Demo accounts</summary>
+      <p class="mt">admin@jomirdalal.test / admin123<br>seller@, trust@, buyer@, realtor@jomirdalal.test / password123</p></details>`);
+  }).catch(() => {});
   el.querySelector('#f').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector('button');

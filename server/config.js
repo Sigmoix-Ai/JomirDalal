@@ -29,6 +29,11 @@ module.exports = {
     localDir: env.UPLOAD_DIR || path.join(root, 'data', 'uploads'),
   },
 
+  // Demo accounts with public passwords (README). Development only: never set this in production.
+  seedDemo: env.SEED_DEMO === '1',
+  // First admin for a real (non-demo) database. Used only when the users table is empty.
+  initialAdmin: { name: env.ADMIN_NAME || 'Admin', email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD },
+
   sessionDays: Number(env.SESSION_DAYS || 7),
   cookieSecure: env.COOKIE_SECURE === '1',
 
