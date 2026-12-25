@@ -34,6 +34,15 @@ module.exports = {
   // First admin for a real (non-demo) database. Used only when the users table is empty.
   initialAdmin: { name: env.ADMIN_NAME || 'Admin', email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD },
 
+  // AI report. "claude" calls the Claude API (credentials: ANTHROPIC_API_KEY, or an `ant auth login`
+  // profile); "template" builds a rule-based report without AI. Default: "claude" when an Anthropic
+  // credential variable is set, otherwise "template".
+  ai: {
+    mode: env.AI_REPORT || (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_PROFILE ? 'claude' : 'template'),
+    model: env.AI_MODEL || 'claude-opus-5-6',
+    effort: env.AI_EFFORT || 'high',
+  },
+
   sessionDays: Number(env.SESSION_DAYS || 7),
   cookieSecure: env.COOKIE_SECURE === '1',
 

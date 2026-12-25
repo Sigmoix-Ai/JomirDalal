@@ -55,4 +55,5 @@ module.exports = {
   sniffMime, save, sendFile,
   documentUpload: uploader(config.maxDocumentBytes, 'file', 1),
   imageUpload: uploader(config.maxImageBytes, 'images', config.maxImagesPerProperty),
+  photoUpload: uploader(config.maxImageBytes, 'photo', 1),
 };

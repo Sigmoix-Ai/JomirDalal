@@ -1,7 +1,7 @@
-import { html, get, post, put, del, pill, visitPill, payMethod, ocrPill, taka, date, label, modal, busy, toast, showError, confirmBox } from '../ui.js';
+import { html, get, post, put, del, pill, visitPill, visitWhen, payMethod, ocrPill, aiPill, roleLabel, taka, date, label, modal, busy, toast, showError, confirmBox } from '../ui.js';
 
 const TABS = [['dashboard', 'Dashboard'], ['documents', 'Document setup'], ['users', 'Users'], ['properties', 'Properties'], ['verification', 'Verification'],
-  ['ocr', 'OCR jobs'], ['payments', 'Reports & payments'], ['visits', 'Visits & realtors'], ['settings', 'Settings']];
+  ['ocr', 'OCR jobs'], ['payments', 'Reports & payments'], ['visits', 'Appointments & realtors'], ['settings', 'Settings']];
 
 export async function render(el, { tab = 'dashboard' }) {
   if (!TABS.some(([k]) => k === tab)) tab = 'dashboard';
@@ -24,7 +24,10 @@ async function dashboard(box) {
       ${tile(s.verified_properties, `Verified (${s.published_properties} published)`, '#/admin/properties')}
       ${tile(s.rejected_properties, 'Rejected', '#/admin/properties')}
       ${tile(s.registered_users, 'Registered users', '#/admin/users')}
-      ${tile(s.pending_visits, 'Pending visit requests', '#/admin/visits', s.pending_visits ? 'attn' : '')}
+      ${tile(s.pending_transcriptions, 'Papers waiting for transcription', '#/transcription', s.pending_transcriptions ? 'attn' : '')}
+      ${tile(s.pending_visits, 'Appointments awaiting a realtor', '#/admin/visits', s.pending_visits ? 'attn' : '')}
+      ${tile(s.upcoming_visits, 'Confirmed upcoming appointments', '#/admin/visits')}
+      ${tile(s.ai_reports_ready, `AI reports ready${s.ai_reports_failed ? ` (${s.ai_reports_failed} failed)` : ''}`, '#/admin/properties', s.ai_reports_failed ? 'alert' : '')}
       ${tile(s.pending_ocr, 'OCR jobs queued / running', '#/admin/ocr')}
       ${tile(s.failed_ocr, 'Failed OCR jobs', '#/admin/ocr', s.failed_ocr ? 'alert' : '')}
       ${tile(s.payments_to_confirm, 'Payments to confirm', '#/admin/payments', s.payments_to_confirm ? 'attn' : '')}
@@ -32,7 +35,7 @@ async function dashboard(box) {
       ${tile(s.drafts, 'Drafts', '#/admin/properties')}
       ${tile(s.active_leads, 'Active realtor leads', '#/admin/visits')}
     </div>
-    <div class="card mt2"><h3>Users by role</h3><div class="btn-row mt">${s.users_by_role.map((r) => html`<span class="pill info">${label(r.role)}: ${r.n}</span>`)}</div></div>`);
+    <div class="card mt2"><h3>Users by role</h3><div class="btn-row mt">${s.users_by_role.map((r) => html`<span class="pill info">${roleLabel(r.role)}: ${r.n}</span>`)}</div></div>`);
 }
 
 // ---------------- document configuration ----------------
@@ -40,7 +43,7 @@ async function documents(box) {
   const load = async () => {
     const [{ document_types: types }, { categories }] = await Promise.all([get('/api/document-types?all=1'), get('/api/document-categories')]);
     box.innerHTML = String(html`
-      <div class="notice info small">This list drives the seller's upload form and the trust team's checklist. Changes apply immediately: new types appear for sellers right away;
+      <div class="notice info small">This list drives the seller's upload form, the advocate's checklist and the transcription queue. Changes apply immediately: new types appear for sellers right away;
         deactivated types stop being requested but documents already uploaded against them are kept.</div>
       <div class="page-head"><h2 style="margin:0">Document types</h2><button class="btn primary" id="addType">+ Add document type</button></div>
       <div class="table-wrap"><table><thead><tr><th style="width:70px">Order</th><th>Document</th><th>Category / authority</th><th>Required</th><th>Active</th><th>OCR fields</th><th>Uploads</th><th></th></tr></thead><tbody>
@@ -158,10 +161,10 @@ async function users(box) {
   const load = async () => {
     const { users: list, roles } = await get('/api/admin/users');
     box.innerHTML = String(html`
-      <div class="page-head"><p class="small muted">Trust team and admin accounts can only be created here.</p><button class="btn primary" id="add">+ Create user</button></div>
+      <div class="page-head"><p class="small muted">Advocate, transcription team and admin accounts can only be created here.</p><button class="btn primary" id="add">+ Create user</button></div>
       <div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Status</th><th>Joined</th><th></th></tr></thead><tbody>
       ${list.map((u) => html`<tr class="${u.is_active ? '' : 'inactive'}"><td>${u.name}</td><td class="small">${u.email}</td><td class="small">${u.phone || ''}</td>
-        <td><select data-role="${u.id}">${roles.map((r) => html`<option value="${r}" ${u.role === r ? 'selected' : ''}>${r === 'trust' ? 'Trust team' : label(r)}</option>`)}</select></td>
+        <td><select data-role="${u.id}">${roles.map((r) => html`<option value="${r}" ${u.role === r ? 'selected' : ''}>${roleLabel(r)}</option>`)}</select></td>
         <td>${u.is_active ? html`<span class="pill ok">Active</span>` : html`<span class="pill bad">Deactivated</span>`}</td><td class="small">${date(u.created_at)}</td>
         <td><button class="btn ghost sm" data-active="${u.id}" data-val="${u.is_active ? 0 : 1}">${u.is_active ? 'Deactivate' : 'Activate'}</button></td></tr>`)}
       </tbody></table></div>`);
@@ -170,7 +173,7 @@ async function users(box) {
     box.querySelector('#add').onclick = async () => {
       const ok = await modal({ title: 'Create user', submitLabel: 'Create',
         body: html`<div class="field"><label>Name</label><input name="name" required></div><div class="field"><label>Email</label><input name="email" type="email" required></div>
-          <div class="field"><label>Phone</label><input name="phone"></div><div class="field"><label>Role</label><select name="role">${roles.map((r) => html`<option value="${r}" ${r === 'trust' ? 'selected' : ''}>${r === 'trust' ? 'Trust team' : label(r)}</option>`)}</select></div>
+          <div class="field"><label>Phone</label><input name="phone"></div><div class="field"><label>Role</label><select name="role">${roles.map((r) => html`<option value="${r}" ${r === 'advocate' ? 'selected' : ''}>${roleLabel(r)}</option>`)}</select></div>
           <div class="field"><label>Temporary password</label><input name="password" required minlength="6"></div>`,
         onSubmit: (v) => post('/api/admin/users', v) });
       if (ok) { toast('User created', 'success'); load(); }
@@ -183,12 +186,13 @@ async function users(box) {
 async function properties(box) {
   const load = async () => {
     const { properties: list } = await get('/api/admin/properties');
-    box.innerHTML = String(list.length ? html`<div class="table-wrap"><table><thead><tr><th>Listing</th><th>Seller</th><th>Price</th><th>Docs</th><th>Status</th><th>Public</th><th></th></tr></thead><tbody>
+    box.innerHTML = String(list.length ? html`<div class="table-wrap"><table><thead><tr><th>Listing</th><th>Seller</th><th>Price</th><th>Docs</th><th>Status</th><th>Public</th><th>AI report</th><th></th></tr></thead><tbody>
       ${list.map((p) => html`<tr><td><b>${p.title}</b><div class="tiny muted">${p.area} · ${label(p.property_type)}</div></td><td class="small">${p.seller_name}</td><td>${taka(p.price)}</td>
         <td class="small">${p.documents.required_verified}/${p.documents.required_total} req. verified<br><span class="muted">${p.documents.uploaded_total} uploaded</span></td>
         <td>${pill(p.status)}${p.trust_score != null ? html`<div class="tiny muted">Score ${p.trust_score}</div>` : ''}</td>
         <td>${p.is_published ? html`<span class="pill ok">Live</span>` : html`<span class="pill pending">Hidden</span>`}</td>
-        <td><div class="btn-row"><a class="btn ghost sm" href="#/trust/property/${p.id}">Details</a>
+        <td>${aiPill(p.ai_status || 'none', p.ai_source)}</td>
+        <td><div class="btn-row"><a class="btn ghost sm" href="#/advocate/property/${p.id}">Details</a>
           ${p.status === 'approved' ? html`<button class="btn ${p.is_published ? 'ghost' : 'primary'} sm" data-pub="${p.id}" data-val="${p.is_published ? 0 : 1}">${p.is_published ? 'Unpublish' : 'Publish'}</button>` : ''}</div></td></tr>`)}
       </tbody></table></div>` : html`<div class="empty">No properties yet.</div>`);
     box.querySelectorAll('[data-pub]').forEach((b) => { b.onclick = () => busy(b, async () => { await post(`/api/admin/properties/${b.dataset.pub}/publish`, { published: b.dataset.val === '1' }); toast('Updated', 'success'); load(); }); });
@@ -198,14 +202,15 @@ async function properties(box) {
 
 // ---------------- verification monitor ----------------
 async function verification(box) {
-  const { properties: list } = await get('/api/trust/properties?status=open');
-  box.innerHTML = String(html`<p class="small muted mb">Listings currently with the trust team. Open one for documents, OCR results and findings (read-only for admins).</p>
-    ${list.length ? html`<div class="table-wrap"><table><thead><tr><th>Listing</th><th>Required verified</th><th>Missing</th><th>OCR</th><th>Findings</th><th>Status</th><th></th></tr></thead><tbody>
+  const { properties: list } = await get('/api/advocate/properties?status=open');
+  box.innerHTML = String(html`<p class="small muted mb">Listings currently with the advocate and the transcription team. Open one for papers, transcription, findings and the AI report (read-only for admins).</p>
+    ${list.length ? html`<div class="table-wrap"><table><thead><tr><th>Listing</th><th>Required verified</th><th>Transcribed</th><th>Missing</th><th>OCR</th><th>Findings</th><th>Status</th><th></th></tr></thead><tbody>
     ${list.map((p) => html`<tr><td><b>${p.title}</b><div class="tiny muted">${p.seller_name} · submitted ${date(p.submitted_at)}</div></td>
       <td><div class="progress" style="width:120px"><div style="width:${p.documents.required_total ? Math.round((p.documents.required_verified / p.documents.required_total) * 100) : 0}%"></div></div><span class="tiny">${p.documents.required_verified}/${p.documents.required_total}</span></td>
+      <td class="small">${p.documents.required_transcribed}/${p.documents.required_total}</td>
       <td class="small">${p.documents.missing_required.join(', ') || '—'}</td>
       <td>${p.ocr.failed ? html`<span class="pill bad">${p.ocr.failed} failed</span>` : ''} ${p.ocr.pending ? html`<span class="pill info">${p.ocr.pending} running</span>` : ''}</td>
-      <td>${p.findings}</td><td>${pill(p.status)}</td><td><a class="btn ghost sm" href="#/trust/property/${p.id}">Open</a></td></tr>`)}
+      <td>${p.findings}</td><td>${pill(p.status)}</td><td><a class="btn ghost sm" href="#/advocate/property/${p.id}">Open</a></td></tr>`)}
     </tbody></table></div>` : html`<div class="empty">No listings awaiting verification.</div>`}`);
 }
 
@@ -223,7 +228,7 @@ async function ocr(box) {
         <td>${ocrPill(j)}${j.error_message ? html`<div class="tiny" style="color:var(--red);max-width:260px">${j.error_message}</div>` : ''}</td>
         <td class="small">${j.page_count ? `${j.page_count} page(s)` : ''}${j.mean_confidence != null ? html`<br>${j.mean_confidence}% conf.` : ''}</td>
         <td>${pill(j.verification_status)}</td><td class="small">${date(j.queued_at, true)}</td>
-        <td><div class="btn-row"><a class="btn ghost sm" href="#/trust/document/${j.document_id}">View</a>
+        <td><div class="btn-row"><a class="btn ghost sm" href="#/transcription/document/${j.document_id}">View</a>
           ${j.is_latest && j.status === 'failed' ? html`<button class="btn primary sm" data-retry="${j.document_id}">Retry</button>` : ''}</div></td></tr>`)}
       </tbody></table></div>` : html`<div class="empty">No OCR jobs${filter ? ` with status “${filter}”` : ''}.</div>`}`);
     box.querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => { filter = b.dataset.f; load(); }; });
@@ -257,35 +262,35 @@ async function payments(box) {
   await load();
 }
 
-// ---------------- visits & realtors ----------------
+// ---------------- appointments & realtors ----------------
+const VISIT_ACTIONS = { requested: [['approved', 'Confirm'], ['declined', 'Decline']], approved: [['completed', 'Mark shown'], ['no_show', 'No-show'], ['declined', 'Cancel']] };
 async function visits(box) {
   const load = async () => {
     const [{ visits: vs }, { leads }, { realtors }] = await Promise.all([get('/api/admin/visits'), get('/api/admin/leads'), get('/api/admin/realtors')]);
     box.innerHTML = String(html`
-      <h2>Visit requests</h2>
-      ${vs.length ? html`<div class="table-wrap"><table><thead><tr><th>Property</th><th>Buyer</th><th>Seller</th><th>When</th><th>Status</th><th>Realtor</th><th></th></tr></thead><tbody>
-      ${vs.map((v) => html`<tr><td class="small"><b>${v.title}</b><div class="tiny muted">${v.area}</div></td><td class="small">${v.buyer_name}<div class="tiny muted">${v.buyer_phone || ''}</div></td><td class="small">${v.seller_name}</td>
-        <td class="small">${v.preferred_date} ${v.preferred_time}${v.message ? html`<div class="tiny muted">${v.message}</div>` : ''}</td><td>${visitPill(v.status)}</td>
-        <td class="small">${v.lead_id ? html`<span class="pill info">${v.realtor_name || 'Assigned'}</span>` : '—'}</td>
-        <td><div class="btn-row">
-          ${v.status === 'requested' ? html`<button class="btn ghost sm" data-visit="${v.id}" data-s="approved">Approve</button><button class="btn ghost sm" data-visit="${v.id}" data-s="declined">Decline</button>` : ''}
-          ${v.status === 'approved' ? html`<button class="btn ghost sm" data-visit="${v.id}" data-s="completed">Mark completed</button>` : ''}
-          ${!v.lead_id && !['declined', 'cancelled'].includes(v.status) ? html`<button class="btn primary sm" data-assign="${v.id}">Assign realtor</button>` : ''}</div></td></tr>`)}
-      </tbody></table></div>` : html`<div class="empty">No visit requests yet.</div>`}
-      <h2 class="mt2">Realtor leads & deals</h2>
+      <h2>Realtors</h2>
+      <p class="small muted mb">“Showed” goes up when a realtor marks a visit shown; “Sold” when they close a deal. Realtors set their own hours under My appointments.</p>
+      ${realtors.length ? html`<div class="table-wrap"><table><thead><tr><th>Realtor</th><th>Showed</th><th>Sold</th><th>No-shows</th><th>Active deals</th><th>Profile</th></tr></thead><tbody>
+      ${realtors.map((r) => html`<tr class="${r.is_active ? '' : 'inactive'}"><td><b>${r.name}</b><div class="tiny muted">${r.email}</div></td><td><b>${r.showings}</b></td><td><b>${r.sales}</b></td>
+        <td>${r.no_shows}</td><td>${r.active_leads}</td>
+        <td class="small">${r.is_listed ? html`<span class="pill ok">Taking bookings</span>` : html`<span class="pill pending">Not listed</span>`}
+          <div class="tiny muted">${r.windows || 0} weekly window(s) · ${r.has_photo ? 'photo' : 'no photo'}</div></td></tr>`)}
+      </tbody></table></div>` : html`<div class="empty">No realtor accounts yet.</div>`}
+
+      <h2 class="mt2">Appointments</h2>
+      ${vs.length ? html`<div class="table-wrap"><table><thead><tr><th>Property</th><th>Buyer</th><th>When (Bangladesh time)</th><th>Realtor</th><th>Status</th><th>Deal</th><th></th></tr></thead><tbody>
+      ${vs.map((v) => html`<tr><td class="small"><b>${v.title}</b><div class="tiny muted">${v.area} · owner ${v.seller_name}</div></td><td class="small">${v.buyer_name}<div class="tiny muted">${v.buyer_phone || ''}</div></td>
+        <td class="small">${visitWhen(v)}${v.message ? html`<div class="tiny muted">${v.message}</div>` : ''}</td><td class="small">${v.realtor_name || '—'}</td><td>${visitPill(v.status)}</td>
+        <td>${v.lead_status ? pill(v.lead_status) : '—'}</td>
+        <td><div class="btn-row">${(VISIT_ACTIONS[v.status] || []).map(([st, l]) => html`<button class="btn ghost sm" data-visit="${v.id}" data-s="${st}">${l}</button>`)}</div></td></tr>`)}
+      </tbody></table></div>` : html`<div class="empty">No appointments yet.</div>`}
+
+      <h2 class="mt2">Deals</h2>
       ${leads.length ? html`<div class="table-wrap"><table><thead><tr><th>Property</th><th>Buyer</th><th>Realtor</th><th>Stage</th><th>Notes</th><th>Updated</th></tr></thead><tbody>
       ${leads.map((l) => html`<tr><td class="small">${l.title}</td><td class="small">${l.buyer_name}</td><td class="small">${l.realtor_name}</td><td>${pill(l.status)}</td><td class="small">${l.notes || ''}</td><td class="small">${date(l.updated_at, true)}</td></tr>`)}
-      </tbody></table></div>` : html`<div class="empty">No leads yet.</div>`}`);
+      </tbody></table></div>` : html`<div class="empty">No deals yet.</div>`}`);
 
-    box.querySelectorAll('[data-visit]').forEach((b) => { b.onclick = () => busy(b, async () => { await put(`/api/visits/${b.dataset.visit}`, { status: b.dataset.s }); toast('Visit updated', 'success'); load(); }); });
-    box.querySelectorAll('[data-assign]').forEach((b) => { b.onclick = async () => {
-      if (!realtors.length) return toast('No active realtor accounts. Create one under Users.', 'error');
-      const ok = await modal({ title: 'Assign a vetted realtor', submitLabel: 'Assign',
-        body: html`<div class="field"><label>Realtor</label><select name="realtor_id">${realtors.map((r) => html`<option value="${r.id}">${r.name} (${r.active_leads} active)</option>`)}</select></div>
-          <div class="field"><label>Notes for realtor</label><textarea name="notes"></textarea></div>`,
-        onSubmit: (v) => post('/api/admin/leads', { ...v, visit_request_id: Number(b.dataset.assign) }) });
-      if (ok) { toast('Realtor assigned', 'success'); load(); }
-    }; });
+    box.querySelectorAll('[data-visit]').forEach((b) => { b.onclick = () => busy(b, async () => { await put(`/api/visits/${b.dataset.visit}`, { status: b.dataset.s }); toast('Appointment updated', 'success'); load(); }); });
   };
   await load();
 }
@@ -294,13 +299,15 @@ async function visits(box) {
 async function settings(box) {
   const s = await get('/api/admin/settings');
   box.innerHTML = String(html`<form class="card" id="f" style="max-width:480px">
-    <div class="field"><label>Dolil Report price (Tk)</label><input type="number" name="report_price" min="0" value="${s.report_price}" required>
+    <div class="field"><label>Report price (Tk)</label><input type="number" name="report_price" min="0" value="${s.report_price}" required>
       <span class="hint">Applies to listings approved from now on. Existing reports keep their price.</span></div>
+    <label class="check mb"><input type="checkbox" name="paywall_enabled" ${s.paywall_enabled ? 'checked' : ''}> Buyers pay to open notarized documents and the full AI report</label>
     <div class="field"><label>Payment instructions for buyers</label><textarea name="payment_instructions" maxlength="1000" rows="4" placeholder="e.g. bKash merchant 01XXXXXXXXX (Payment, not Send Money). Use your email as the reference.">${s.payment_instructions || ''}</textarea>
       <span class="hint">Shown in the buyer's payment box. Buyers can't pay without this.</span></div>
     <button class="btn primary">Save</button></form>
+    <div class="card" style="max-width:480px"><h3>AI report</h3><p class="small muted mt">${s.ai_mode === 'claude' ? 'Reports are written by Claude from the transcribed papers.' : 'No Claude credentials are configured, so reports are built without AI (same layout, rule-based cross-checks). Set ANTHROPIC_API_KEY on the server to turn AI on.'}</p></div>
     <div class="card" style="max-width:480px"><h3>Document requirements</h3><p class="small muted mt">Configured under <a href="#/admin/documents">Document setup</a>.</p></div>`);
   const f = box.querySelector('#f');
-  f.addEventListener('submit', (e) => { e.preventDefault(); busy(f.querySelector('button'), async () => { await put('/api/admin/settings', { report_price: f.report_price.value, payment_instructions: f.payment_instructions.value }); toast('Saved', 'success'); }); });
+  f.addEventListener('submit', (e) => { e.preventDefault(); busy(f.querySelector('button'), async () => { await put('/api/admin/settings', { report_price: f.report_price.value, payment_instructions: f.payment_instructions.value, paywall_enabled: f.paywall_enabled.checked }); toast('Saved', 'success'); }); });
 }
 
