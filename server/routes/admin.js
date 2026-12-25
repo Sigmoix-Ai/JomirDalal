@@ -3,10 +3,11 @@ const { one, all, run, tx, getSetting, setSetting } = require('../db');
 const { requireRole, hashPassword } = require('../auth');
 const { ah, str, int, oneOf, id, bool, HttpError } = require('../util');
 const S = require('../services');
+const config = require('../config');
 
 const r = express.Router();
 r.use(requireRole('admin'));
-const ROLES = ['admin', 'seller', 'trust', 'buyer', 'realtor'];
+const ROLES = ['admin', 'seller', 'buyer', 'realtor', 'advocate', 'transcriber'];
 const LATEST_JOB = 'j.id = (SELECT MAX(id) FROM ocr_jobs x WHERE x.property_document_id = j.property_document_id)';
 
 r.get('/stats', ah(async (req, res) => {
@@ -20,6 +21,11 @@ r.get('/stats', ah(async (req, res) => {
       (SELECT COUNT(*) FROM properties WHERE status = 'rejected') AS rejected_properties,
       (SELECT COUNT(*) FROM users) AS registered_users,
       (SELECT COUNT(*) FROM visit_requests WHERE status = 'requested') AS pending_visits,
+      (SELECT COUNT(*) FROM visit_requests WHERE status = 'approved' AND scheduled_at > now()) AS upcoming_visits,
+      (SELECT COUNT(*) FROM property_documents d JOIN properties p ON p.id = d.property_id
+        WHERE d.is_current AND d.transcription_status <> 'completed' AND p.status IN ('submitted','under_review','requires_correction','approved')) AS pending_transcriptions,
+      (SELECT COUNT(*) FROM property_reports WHERE ai_status = 'ready') AS ai_reports_ready,
+      (SELECT COUNT(*) FROM property_reports WHERE ai_status = 'failed') AS ai_reports_failed,
       (SELECT COUNT(*) FROM ocr_jobs j WHERE status IN ('pending','processing') AND ${LATEST_JOB}) AS pending_ocr,
       (SELECT COUNT(*) FROM ocr_jobs j WHERE status = 'failed' AND ${LATEST_JOB}) AS failed_ocr,
       (SELECT COUNT(*) FROM report_purchases WHERE status IN ('payment_pending','paid')) AS payments_to_confirm,
@@ -58,8 +64,9 @@ r.put('/users/:id', ah(async (req, res) => {
 
 // ---- properties ----
 r.get('/properties', ah(async (req, res) => {
-  const rows = await all(`SELECT p.id, p.title, p.area, p.property_type, p.price, p.status, p.is_published, p.trust_score, p.created_at, p.updated_at, u.name AS seller_name
-                            FROM properties p JOIN users u ON u.id = p.seller_id ORDER BY p.updated_at DESC`);
+  const rows = await all(`SELECT p.id, p.title, p.area, p.property_type, p.price, p.status, p.is_published, p.trust_score, p.created_at, p.updated_at, u.name AS seller_name,
+                                 pr.ai_status, pr.ai_source
+                            FROM properties p JOIN users u ON u.id = p.seller_id LEFT JOIN property_reports pr ON pr.property_id = p.id ORDER BY p.updated_at DESC`);
   for (const p of rows) p.documents = (await S.checklist(p.id)).summary;
   res.json({ properties: rows });
 }));
@@ -68,7 +75,7 @@ r.get('/properties', ah(async (req, res) => {
 r.post('/properties/:id/publish', ah(async (req, res) => {
   const p = await S.getProperty(id(req.params.id));
   const publish = bool(req.body.published);
-  if (publish && p.status !== 'approved') throw new HttpError(409, 'Only properties approved by the trust team can be published');
+  if (publish && p.status !== 'approved') throw new HttpError(409, 'Only properties approved by an advocate can be published');
   await tx(async () => {
     await run('UPDATE properties SET is_published = ?, updated_at = now() WHERE id = ?', publish, p.id);
     await run('INSERT INTO verification_reviews(property_id, reviewer_id, action, notes) VALUES (?,?,?,?)', p.id, req.user.id, publish ? 'published' : 'unpublished', str(req.body.notes, 'Notes', { max: 1000 }));
@@ -121,20 +128,24 @@ r.post('/purchases/:id/status', ah(async (req, res) => {
   res.json({ purchase });
 }));
 
-// ---- visits & realtors ----
+// ---- appointments & realtors ----
 r.get('/visits', ah(async (req, res) => {
-  res.json({ visits: await all(`SELECT v.*, p.title, p.area, b.name AS buyer_name, b.phone AS buyer_phone, s.name AS seller_name,
-                                       (SELECT l.id FROM realtor_leads l WHERE l.visit_request_id = v.id AND l.status NOT IN ('rejected','cancelled') ORDER BY l.id DESC LIMIT 1) AS lead_id,
-                                       (SELECT ru.name FROM realtor_leads l JOIN users ru ON ru.id = l.realtor_id
-                                         WHERE l.visit_request_id = v.id AND l.status NOT IN ('rejected','cancelled') ORDER BY l.id DESC LIMIT 1) AS realtor_name
+  res.json({ visits: await all(`SELECT v.*, p.title, p.area, b.name AS buyer_name, b.phone AS buyer_phone, s.name AS seller_name, ru.name AS realtor_name,
+                                       (SELECT l.status FROM realtor_leads l WHERE l.visit_request_id = v.id ORDER BY l.id DESC LIMIT 1) AS lead_status
                                   FROM visit_requests v JOIN properties p ON p.id = v.property_id JOIN users b ON b.id = v.buyer_id JOIN users s ON s.id = p.seller_id
-                                 ORDER BY v.id DESC`) });
+                                  LEFT JOIN users ru ON ru.id = v.realtor_id
+                                 ORDER BY v.scheduled_at DESC NULLS LAST, v.id DESC`) });
 }));
 
+// Realtor scoreboard: the "showed" and "sale" scores from the workflow, plus profile state.
 r.get('/realtors', ah(async (req, res) => {
-  res.json({ realtors: await all(`SELECT u.id, u.name, u.email,
+  res.json({ realtors: await all(`SELECT u.id, u.name, u.email, u.is_active, rp.is_listed, rp.slot_minutes,
+                                         COALESCE(jsonb_array_length(rp.availability), 0) AS windows, rp.photo_storage_key IS NOT NULL AS has_photo,
+                                         (SELECT COUNT(*) FROM visit_requests v WHERE v.realtor_id = u.id AND v.status = 'completed') AS showings,
+                                         (SELECT COUNT(*) FROM visit_requests v WHERE v.realtor_id = u.id AND v.status = 'no_show') AS no_shows,
+                                         (SELECT COUNT(*) FROM realtor_leads l WHERE l.realtor_id = u.id AND l.status = 'closed') AS sales,
                                          (SELECT COUNT(*) FROM realtor_leads l WHERE l.realtor_id = u.id AND l.status NOT IN ('rejected','closed','cancelled')) AS active_leads
-                                    FROM users u WHERE u.role = 'realtor' AND u.is_active ORDER BY u.name`) });
+                                    FROM users u LEFT JOIN realtor_profiles rp ON rp.user_id = u.id WHERE u.role = 'realtor' ORDER BY u.name`) });
 }));
 
 r.get('/leads', ah(async (req, res) => {
@@ -142,34 +153,21 @@ r.get('/leads', ah(async (req, res) => {
                                  JOIN properties p ON p.id = l.property_id JOIN users b ON b.id = l.buyer_id JOIN users rr ON rr.id = l.realtor_id ORDER BY l.updated_at DESC`) });
 }));
 
-// Assign a realtor to a buyer's visit request (manual matching).
-r.post('/leads', ah(async (req, res) => {
-  const v = await one('SELECT * FROM visit_requests WHERE id = ?', id(req.body.visit_request_id));
-  if (!v) throw new HttpError(404, 'Visit request not found');
-  if (['declined', 'cancelled'].includes(v.status)) throw new HttpError(409, `This visit was ${v.status}`);
-  const realtorId = int(req.body.realtor_id, 'Realtor', { required: true, min: 1 });
-  if (!(await one("SELECT id FROM users WHERE id = ? AND role = 'realtor' AND is_active", realtorId))) throw new HttpError(400, 'Choose an active realtor');
-  if (await one(`SELECT id FROM realtor_leads WHERE visit_request_id = ? AND status NOT IN ('rejected','cancelled')`, v.id)) throw new HttpError(409, 'A realtor is already assigned to this visit');
-  const lead = await tx(async () => {
-    const l = await one('INSERT INTO realtor_leads(property_id, buyer_id, visit_request_id, realtor_id, assigned_by, notes) VALUES (?,?,?,?,?,?) RETURNING *',
-      v.property_id, v.buyer_id, v.id, realtorId, req.user.id, str(req.body.notes, 'Notes', { max: 1000 }));
-    await run('INSERT INTO deal_tracking(lead_id, from_status, to_status, note, updated_by) VALUES (?,?,?,?,?)', l.id, null, 'lead_received', 'Assigned by admin', req.user.id);
-    return l;
-  });
-  res.status(201).json({ lead });
-}));
-
 // ---- settings ----
 r.get('/settings', ah(async (req, res) => res.json({
   report_price: Number(await getSetting('report_price', 1500)),
   payment_instructions: await getSetting('payment_instructions', ''),
+  paywall_enabled: (await getSetting('paywall_enabled', '1')) !== '0',
+  ai_mode: config.ai.mode,
 })));
 r.put('/settings', ah(async (req, res) => {
   const price = int(req.body.report_price, 'Report price', { required: true, min: 0, max: 1_000_000 });
   const instructions = str(req.body.payment_instructions, 'Payment instructions', { max: 1000 }) || '';
   await setSetting('report_price', price);
   await setSetting('payment_instructions', instructions);
-  res.json({ report_price: price, payment_instructions: instructions });
+  const paywall = req.body.paywall_enabled === undefined ? true : bool(req.body.paywall_enabled);
+  await setSetting('paywall_enabled', paywall ? '1' : '0');
+  res.json({ report_price: price, payment_instructions: instructions, paywall_enabled: paywall });
 }));
 
 module.exports = r;

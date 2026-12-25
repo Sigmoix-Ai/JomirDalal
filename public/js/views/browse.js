@@ -7,7 +7,7 @@ export async function render(el, _p, { query }) {
       <div class="kicker">Document-verified flat marketplace · Bangladesh</div>
       <h1>Know the papers before you pay.</h1>
       <div class="bn-tag bn">দলিল বুঝে, তারপর কিনুন।</div>
-      <p class="lead">Every listing here was checked document by document by the JomirDalal trust team before it went live.</p>
+      <p class="lead">Every listing here was checked paper by paper by a JomirDalal advocate before it went live. Each comes with notarized documents and an AI report.</p>
     </section>
     <form class="filters" id="filters">
       <input name="q" placeholder="Search area, e.g. Mirpur, Uttara, Dhanmondi" value="${query.get('q') || ''}">
@@ -37,9 +37,9 @@ export async function render(el, _p, { query }) {
             ${ring(p.trust_score, 52)}
           </div>
           <div class="price">${taka(p.price)}</div>
-          <div class="small muted">${label(p.property_type)} · ${p.size_sqft ? `${p.size_sqft.toLocaleString()} sft` : ''}${p.bedrooms ? ` · ${p.bedrooms} bed` : ''}</div>
-          <div><span class="pill ok">✓ ${p.verified_docs} documents verified</span></div>
+          <div class="small muted">${label(p.property_type)} · ${p.size_sqft ? `${p.size_sqft.toLocaleString()} sq ft` : ''}${p.carpet_area_sqft ? ` (${p.carpet_area_sqft.toLocaleString()} carpet)` : ''}${p.bedrooms ? ` · ${p.bedrooms} bed` : ''}${p.has_parking ? ' · 🚗 parking' : ''}</div>
+          <div><span class="pill ok">✓ ${p.verified_docs} papers verified</span></div>
         </div>
       </a>`)}</div>`
-    : html`<div class="empty">No verified listings match your search yet.<br><span class="small">Listings appear here only after the trust team has verified their documents.</span></div>`);
+    : html`<div class="empty">No verified listings match your search yet.<br><span class="small">Listings appear here only after an advocate has verified their papers.</span></div>`);
 }

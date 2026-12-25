@@ -125,9 +125,31 @@ const STATUS = {
 // Visits reuse status words that mean something else for a listing (e.g. "approved" = Verified listing),
 // so they get their own labels.
 const VISIT_STATUS = {
-  requested: ['warn', 'Requested'], approved: ['ok', 'Accepted'], declined: ['bad', 'Declined'],
-  completed: ['ok', 'Visit done'], cancelled: ['pending', 'Cancelled'],
+  requested: ['warn', 'Awaiting realtor'], approved: ['ok', 'Confirmed'], declined: ['bad', 'Declined'],
+  completed: ['ok', 'Shown'], no_show: ['bad', 'No-show'], cancelled: ['pending', 'Cancelled'],
 };
+const TRANSCRIPTION = { pending: ['pending', 'Not transcribed'], in_progress: ['warn', 'Transcribing'], completed: ['ok', 'Transcribed'] };
+const AI = { none: ['pending', 'No AI report'], generating: ['info', 'AI report generating…'], ready: ['ok', 'AI report ready'], failed: ['bad', 'AI report failed'] };
+export const ROLE_LABELS = { admin: 'Admin', seller: 'Seller', buyer: 'Buyer', realtor: 'Realtor', advocate: 'Advocate', transcriber: 'Transcription team' };
+export const roleLabel = (r) => ROLE_LABELS[r] || label(r);
+export function transcriptionPill(status) {
+  const [cls, text] = TRANSCRIPTION[status] || TRANSCRIPTION.pending;
+  return html`<span class="pill ${cls}">${text}</span>`;
+}
+export function aiPill(status, source) {
+  const [cls, text] = AI[status] || AI.none;
+  return html`<span class="pill ${cls}">${text}${status === 'ready' && source === 'template' ? ' (without AI)' : ''}</span>`;
+}
+// Appointment times are always shown in Bangladesh time, whatever the viewer's computer is set to.
+export function dhaka(iso, opts = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', ...opts });
+}
+export const dhakaTime = (iso) => dhaka(iso, { hour: '2-digit', minute: '2-digit' });
+export const dhakaDay = (iso) => dhaka(iso, { weekday: 'long', day: 'numeric', month: 'long' });
+export function visitWhen(v) {
+  return v.scheduled_at ? dhaka(v.scheduled_at) : `${v.preferred_date} ${v.preferred_time}`;
+}
 const OCR = { pending: ['pending', 'OCR queued'], processing: ['info', 'OCR running…'], completed: ['ok', 'OCR done'], failed: ['bad', 'OCR failed'] };
 const PAY_METHODS = { bkash: 'bKash', nagad: 'Nagad', card: 'Card', bank_transfer: 'Bank transfer' };
 // "House 12, Road 5" + area + city, without repeating area / city when the seller already typed them in the address.
@@ -156,4 +178,6 @@ export function ring(score, size = 84) {
   const c = score >= 75 ? 'var(--green)' : score >= 50 ? 'var(--amber)' : 'var(--red)';
   return html`<div class="ring" style="--p:${score};--c:${c};--s:${size}px" title="Trust Score"><span>${score}</span></div>`;
 }
+export const yesNo = (v) => (v == null ? '—' : v ? 'Yes' : 'No');
+export const sqft = (n) => (n ? `${Number(n).toLocaleString()} sq ft` : '—');
 export const typeIcon = (t) => ({ plot: '🌳', commercial: '🏢', house: '🏡', duplex: '🏘' }[t] || '🏠');

@@ -15,11 +15,13 @@ async function imagesOf(pid) {
     .map((i) => ({ ...i, url: `/api/properties/${pid}/images/${i.id}` }));
 }
 
-// Public "verification summary": document names + manual review outcome only (no files, no OCR data).
+// Public "verification summary": document names, the advocate's decision and whether a notarized copy
+// exists (no files, no OCR data).
 async function publicSummary(pid) {
   const { items } = await S.checklist(pid);
   return items.filter((i) => i.document).map((i) => ({
-    document: i.type.name, category: i.type.category, required: i.type.is_required, status: i.document.verification_status,
+    document: i.type.name, document_bn: i.type.name_bn, category: i.type.category, required: i.type.is_required,
+    status: i.document.verification_status, notarized: i.document.has_notarized,
   }));
 }
 
@@ -34,7 +36,7 @@ r.get('/properties', ah(async (req, res) => {
   const max = int(req.query.max_price, 'Max price', { min: 0 });
   if (min != null) { where.push('p.price >= ?'); params.push(min); }
   if (max != null) { where.push('p.price <= ?'); params.push(max); }
-  const rows = await all(`SELECT p.id, p.title, p.property_type, p.area, p.city, p.size_sqft, p.bedrooms, p.bathrooms, p.floor, p.price, p.trust_score, p.decided_at,
+  const rows = await all(`SELECT p.id, p.title, p.property_type, p.area, p.city, p.size_sqft, p.carpet_area_sqft, p.livable_area_sqft, p.has_parking, p.bedrooms, p.bathrooms, p.floor, p.price, p.trust_score, p.decided_at,
                                  (SELECT id FROM property_images i WHERE i.property_id = p.id ORDER BY display_order, id LIMIT 1) AS cover_id,
                                  (SELECT COUNT(*) FROM property_documents d WHERE d.property_id = p.id AND d.is_current AND d.verification_status = 'verified') AS verified_docs
                             FROM properties p WHERE ${where.join(' AND ')} ORDER BY p.decided_at DESC LIMIT 200`, ...params);
@@ -53,9 +55,42 @@ r.get('/properties/:id', ah(async (req, res) => {
   if (req.user && req.user.role === 'buyer') {
     out.purchase = await one(`SELECT id, status, amount, payment_method, transaction_ref, updated_at FROM report_purchases
                                WHERE property_id = ? AND buyer_id = ? AND status <> 'cancelled' ORDER BY id DESC LIMIT 1`, p.id, req.user.id);
-    out.visits = await all('SELECT * FROM visit_requests WHERE property_id = ? AND buyer_id = ? ORDER BY id DESC', p.id, req.user.id);
+    out.visits = await all(`SELECT v.*, u.name AS realtor_name FROM visit_requests v LEFT JOIN users u ON u.id = v.realtor_id
+                             WHERE v.property_id = ? AND v.buyer_id = ? ORDER BY v.id DESC`, p.id, req.user.id);
   }
+  const rep = await one('SELECT ai_status FROM property_reports WHERE property_id = ?', p.id);
+  out.ai_report_status = rep ? rep.ai_status : 'none';
   res.json(out);
+}));
+
+// Buyer "See document" page: each paper with the advocate's decision and its notarized copy.
+// Original seller uploads are never listed here; notarized copies open only for buyers with access.
+r.get('/properties/:id/documents', ah(async (req, res) => {
+  const p = await S.getProperty(id(req.params.id));
+  S.assertCanView(p, req.user);
+  const access = await S.buyerAccess(p.id, req.user);
+  const { items } = await S.checklist(p.id);
+  const docs = items.filter((i) => i.document);
+  const reviewers = new Map((await all(`SELECT d.id, r.name AS reviewer, n.name AS notarized_by FROM property_documents d
+                                          LEFT JOIN users r ON r.id = d.reviewed_by LEFT JOIN users n ON n.id = d.notarized_by
+                                         WHERE d.id = ANY(?::bigint[])`, docs.map((i) => i.document.id))).map((x) => [x.id, x]));
+  res.json({
+    property: { id: p.id, title: p.title, area: p.area, city: p.city, status: p.status, is_published: p.is_published },
+    unlocked: access.unlocked,
+    paywall: access.paywall !== false,
+    documents: docs.map((i) => {
+      const d = i.document;
+      const who = reviewers.get(d.id) || {};
+      const canOpen = access.unlocked && d.has_notarized && d.verification_status === 'verified';
+      return {
+        id: d.id, name: i.type.name, name_bn: i.type.name_bn, category: i.type.category, required: i.type.is_required,
+        status: d.verification_status, verified_at: d.verification_status === 'verified' ? d.reviewed_at : null,
+        verified_by: d.verification_status === 'verified' ? who.reviewer : null,
+        notarized: d.has_notarized, notarized_at: d.notarized_at, notarized_by: who.notarized_by || null,
+        notarized_url: canOpen ? `/api/documents/${d.id}/notarized` : null,
+      };
+    }),
+  });
 }));
 
 r.get('/properties/:id/images/:imageId', ah(async (req, res) => {
@@ -67,6 +102,12 @@ r.get('/properties/:id/images/:imageId', ah(async (req, res) => {
 }));
 
 // ---------- Seller ----------
+function parking(v) {
+  if (v === undefined || v === null || v === '') return null;
+  if (v === true || v === 'yes' || v === 'true' || v === '1') return true;
+  if (v === false || v === 'no' || v === 'false' || v === '0') return false;
+  throw new HttpError(400, 'Parking must be yes or no');
+}
 function readProperty(body) {
   const type = oneOf(body.property_type, 'Property type', S.PROPERTY_TYPES);
   const isPlot = type === 'plot';
@@ -76,13 +117,21 @@ function readProperty(body) {
     area: str(body.area, 'Area / location', { required: true, max: 120 }),
     city: str(body.city, 'City', { max: 80 }) || 'Dhaka',
     address: str(body.address, 'Address', { max: 300 }),
-    size_sqft: int(body.size_sqft, 'Size', { required: true, min: 1, max: 10_000_000 }),
+    size_sqft: int(body.size_sqft, 'Square feet', { required: true, min: 1, max: 10_000_000 }),
+    carpet_area_sqft: isPlot ? null : int(body.carpet_area_sqft, 'Carpet area', { min: 1, max: 10_000_000 }),
+    livable_area_sqft: isPlot ? null : int(body.livable_area_sqft, 'Actual livable area', { min: 1, max: 10_000_000 }),
+    has_parking: isPlot ? null : parking(body.has_parking),
     bedrooms: isPlot ? null : int(body.bedrooms, 'Bedrooms', { min: 0, max: 50 }),
     bathrooms: isPlot ? null : int(body.bathrooms, 'Bathrooms', { min: 0, max: 50 }),
     floor: isPlot ? null : int(body.floor, 'Floor', { min: -5, max: 200 }),
     price: int(body.price, 'Asking price', { required: true, min: 1, max: 1e12 }),
     description: str(body.description, 'Description', { max: 5000 }),
   };
+}
+function checkAreas(d) {
+  if (d.carpet_area_sqft && d.carpet_area_sqft > d.size_sqft) throw new HttpError(400, 'Carpet area cannot be larger than the total square feet');
+  if (d.livable_area_sqft && d.livable_area_sqft > d.size_sqft) throw new HttpError(400, 'Actual livable area cannot be larger than the total square feet');
+  return d;
 }
 
 r.get('/seller/properties', seller, ah(async (req, res) => {
@@ -93,7 +142,7 @@ r.get('/seller/properties', seller, ah(async (req, res) => {
 }));
 
 r.post('/seller/properties', seller, ah(async (req, res) => {
-  const d = readProperty(req.body);
+  const d = checkAreas(readProperty(req.body));
   const cols = Object.keys(d);
   const property = await one(`INSERT INTO properties(seller_id, ${cols.join(',')}) VALUES (?, ${cols.map(() => '?').join(',')}) RETURNING *`, req.user.id, ...cols.map((c) => d[c]));
   res.status(201).json({ property });
@@ -110,8 +159,8 @@ r.get('/seller/properties/:id', seller, ah(async (req, res) => {
 r.put('/seller/properties/:id', seller, ah(async (req, res) => {
   const p = await S.getProperty(id(req.params.id));
   S.assertOwner(p, req.user);
-  if (!EDITABLE.includes(p.status)) throw new HttpError(409, 'This listing is with the trust team and cannot be edited right now');
-  const d = readProperty(req.body);
+  if (!EDITABLE.includes(p.status)) throw new HttpError(409, 'This listing is with the advocate and cannot be edited right now');
+  const d = checkAreas(readProperty(req.body));
   const cols = Object.keys(d);
   const property = await one(`UPDATE properties SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = now() WHERE id = ? RETURNING *`, ...cols.map((c) => d[c]), p.id);
   res.json({ property });
@@ -155,7 +204,7 @@ r.delete('/seller/properties/:id/images/:imageId', seller, ah(async (req, res) =
 r.post('/seller/properties/:id/documents/:typeId', seller, files.documentUpload, ah(async (req, res) => {
   const p = await S.getProperty(id(req.params.id));
   S.assertOwner(p, req.user);
-  if (!EDITABLE.includes(p.status)) throw new HttpError(409, 'Documents can only be changed while the listing is a draft or when the trust team asks for a correction');
+  if (!EDITABLE.includes(p.status)) throw new HttpError(409, 'Documents can only be changed while the listing is a draft or when the advocate asks for a correction');
   const type = await one('SELECT * FROM document_types WHERE id = ?', id(req.params.typeId));
   if (!type || !type.is_active) throw new HttpError(400, 'This document type is not currently accepted');
   if (!req.file) throw new HttpError(400, 'Choose a file to upload');
@@ -191,7 +240,7 @@ r.post('/seller/properties/:id/submit', seller, ah(async (req, res) => {
   const pending = cl.items.filter((i) => i.document && (i.document.verification_status === 'requires_correction'
     || (i.document.verification_status === 'rejected' && i.type.is_required)));
   if (pending.length) {
-    return res.status(400).json({ error: 'Replace the documents the trust team flagged before resubmitting', missing: pending.map((i) => i.type.name) });
+    return res.status(400).json({ error: 'Replace the documents the advocate flagged before resubmitting', missing: pending.map((i) => i.type.name) });
   }
   const property = await tx(async () => {
     await run('INSERT INTO verification_reviews(property_id, reviewer_id, action, notes) VALUES (?,?,?,?)', p.id, req.user.id, 'submitted',
